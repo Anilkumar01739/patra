@@ -153,16 +153,22 @@ describe('Patra Server end-to-end', () => {
     expect(iceRes.body.iceServers.length).toBeGreaterThan(0);
 
     const searchRes = await request(patra.app)
-      .get('/api/users?search=bob')
+      .get('/api/users?search=@bob')
       .set('Authorization', `Bearer ${aliceToken}`);
     expect(searchRes.status).toBe(200);
     expect(searchRes.body.users).toHaveLength(1);
     expect(searchRes.body.users[0].id).toBe(bobId);
 
+    const listUsersRes = await request(patra.app)
+      .get('/api/users')
+      .set('Authorization', `Bearer ${aliceToken}`);
+    expect(listUsersRes.status).toBe(200);
+    expect(listUsersRes.body.users).toHaveLength(1);
+
     const syncRes = await request(patra.app)
       .post('/api/users/sync-contacts')
       .set('Authorization', `Bearer ${aliceToken}`)
-      .send({ phones: ['9123456789', '0000000000'] });
+      .send({ phones: ['100', '*123#', '+91 91234-56789', '0000000000'] });
     expect(syncRes.status).toBe(200);
     expect(syncRes.body.contacts).toHaveLength(1);
     expect(syncRes.body.contacts[0].id).toBe(bobId);

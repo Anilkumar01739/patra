@@ -213,10 +213,10 @@ class PatraRepository(context: Context) {
 
     suspend fun searchUsers(query: String): List<UserDto> = api.searchUsers(query).users
 
-    suspend fun syncPhoneContacts(): List<UserDto> {
+    suspend fun syncPhoneContacts(): Pair<Int, List<UserDto>> {
         val phones = readDevicePhoneNumbers()
-        if (phones.isEmpty()) return emptyList()
-        return api.syncContacts(phones).contacts
+        if (phones.isEmpty()) return 0 to emptyList()
+        return phones.size to api.syncContacts(phones).contacts
     }
 
     fun startCall(recipient: UserDto, callType: String) {
@@ -530,19 +530,23 @@ class PatraRepository(context: Context) {
 
     private suspend fun readDevicePhoneNumbers(): List<String> = withContext(Dispatchers.IO) {
         val numbers = linkedSetOf<String>()
-        appContext.contentResolver.query(
-            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
-            null,
-            null,
-            null,
-        )?.use { cursor ->
-            val idx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
-            while (cursor.moveToNext() && numbers.size < 500) {
-                if (idx >= 0) {
-                    val number = cursor.getString(idx)?.trim()
-                    if (!number.isNullOrBlank()) {
-                        numbers.add(number)
+        runCatching {
+            appContext.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                val idx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cursor.moveToNext() && numbers.size < 1500) {
+                    if (idx >= 0) {
+                        val raw = cursor.getString(idx)?.trim() ?: continue
+                        val digits = raw.filter { it.isDigit() }
+                        if (digits.length in 7..15) {
+                            val normalized = if (raw.startsWith("+")) "+$digits" else digits
+                            numbers.add(normalized)
+                        }
                     }
                 }
             }

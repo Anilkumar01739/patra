@@ -8,7 +8,7 @@ import { toPublicUser, UserRow } from '../types';
 import { normalizePhone } from '../utils/phone';
 
 const syncContactsSchema = z.object({
-  phones: z.array(z.string().min(5).max(25)).max(1000),
+  phones: z.array(z.string().max(60)).max(2000),
 });
 
 export function createUsersRouter(
@@ -23,13 +23,26 @@ export function createUsersRouter(
 
   router.get('/', async (req: AuthenticatedRequest, res) => {
     const rawSearch = typeof req.query.search === 'string' ? req.query.search.trim() : '';
-    if (!rawSearch) {
-      res.json({ users: [] });
+    const cleanSearch = rawSearch.replace(/^@+/, '').trim();
+
+    if (!cleanSearch) {
+      const recent = await db.query<UserRow>(
+        `SELECT * FROM users
+         WHERE id <> $1
+         ORDER BY last_seen_at DESC, display_name ASC
+         LIMIT 25`,
+        [req.userId]
+      );
+      res.json({
+        users: recent.rows.map((u) => toPublicUser(u, presence.isOnline(u.id))),
+      });
       return;
     }
 
-    const pattern = `%${rawSearch.toLowerCase()}%`;
-    const normalizedPhone = normalizePhone(rawSearch);
+    const pattern = `%${cleanSearch.toLowerCase()}%`;
+    const normalizedPhone = normalizePhone(cleanSearch);
+    const digitsOnly = cleanSearch.replace(/\D/g, '');
+    const phonePattern = `%${normalizedPhone || digitsOnly || cleanSearch}%`;
 
     const result = await db.query<UserRow>(
       `SELECT * FROM users
@@ -41,7 +54,7 @@ export function createUsersRouter(
          )
        ORDER BY display_name ASC
        LIMIT 25`,
-      [req.userId, pattern, `%${normalizedPhone || rawSearch}%`]
+      [req.userId, pattern, phonePattern]
     );
 
     res.json({
@@ -52,7 +65,7 @@ export function createUsersRouter(
   router.post('/sync-contacts', async (req: AuthenticatedRequest, res) => {
     const parsed = syncContactsSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid input', details: parsed.error.flatten() });
+      res.status(400).json({ error: 'Invalid contacts payload' });
       return;
     }
 

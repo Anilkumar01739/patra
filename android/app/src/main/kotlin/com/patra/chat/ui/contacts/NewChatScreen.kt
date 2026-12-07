@@ -1,7 +1,10 @@
 package com.patra.chat.ui.contacts
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -29,6 +32,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -71,19 +75,43 @@ fun NewChatScreen(
     var users by remember { mutableStateOf<List<UserDto>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
+    var permissionDenied by remember { mutableStateOf(false) }
+
+    fun loadAllUsers() {
+        scope.launch {
+            isLoading = true
+            statusText = null
+            val result = runCatching { repository.searchUsers("") }
+            isLoading = false
+            result.onSuccess { list ->
+                users = list
+                statusText = if (list.isEmpty()) {
+                    "No other users registered on Patra yet."
+                } else {
+                    "${list.size} Patra user(s) available"
+                }
+            }.onFailure { err ->
+                statusText = err.message ?: "Failed to load users"
+            }
+        }
+    }
 
     fun runContactsSync() {
         scope.launch {
             isLoading = true
             statusText = null
+            permissionDenied = false
             val result = runCatching { repository.syncPhoneContacts() }
             isLoading = false
-            result.onSuccess { synced ->
-                users = synced
-                statusText = if (synced.isEmpty()) {
-                    "No phone contacts found on Patra yet. Try searching by username or phone."
+            result.onSuccess { (scannedCount, synced) ->
+                if (synced.isNotEmpty()) {
+                    users = synced
+                    statusText = "Scanned $scannedCount phone number(s) • ${synced.size} on Patra"
+                } else if (scannedCount == 0) {
+                    statusText = "No phone contacts found on this device."
                 } else {
-                    "${synced.size} contact(s) found on Patra"
+                    statusText = "Scanned $scannedCount phone number(s) — none registered on Patra yet. Showing all Patra users below."
+                    loadAllUsers()
                 }
             }.onFailure { err ->
                 statusText = err.message ?: "Failed to sync contacts"
@@ -95,25 +123,29 @@ fun NewChatScreen(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
+            permissionDenied = false
             runContactsSync()
         } else {
-            statusText = "Contacts permission denied. You can still search by @username or phone."
+            permissionDenied = true
+            statusText = "Contacts permission denied. Grant it in App Settings or search/tap a user below."
         }
     }
 
     LaunchedEffect(searchQuery) {
         val q = searchQuery.trim()
+        if (q.isEmpty()) {
+            loadAllUsers()
+            return@LaunchedEffect
+        }
         if (q.length < 2) return@LaunchedEffect
-        delay(350)
+        delay(300)
         isLoading = true
         statusText = null
         val result = runCatching { repository.searchUsers(q) }
         isLoading = false
         result.onSuccess { found ->
             users = found
-            if (found.isEmpty()) {
-                statusText = "No Patra users matching \"$q\""
-            }
+            statusText = if (found.isEmpty()) "No Patra users matching \"$q\"" else null
         }.onFailure { err ->
             statusText = err.message ?: "Search failed"
         }
@@ -173,6 +205,23 @@ fun NewChatScreen(
                 Icon(Icons.Filled.Contacts, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Sync Phone Contacts")
+            }
+
+            if (permissionDenied) {
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        val intent = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.fromParts("package", context.packageName, null),
+                        )
+                        context.startActivity(intent)
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Open App Settings to Allow Contacts")
+                }
             }
 
             if (isLoading) {
