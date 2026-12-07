@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPatraApp, PatraApp } from '../src/app';
 import { loadConfig } from '../src/config';
 import { DbClient, runMigrations } from '../src/db/pool';
+import { FcmPayload, FcmSender } from '../src/services/fcm';
 
 function connectSocket(baseUrl: string, token: string): Promise<Socket> {
   return new Promise((resolve, reject) => {
@@ -45,6 +46,15 @@ describe('Patra Server end-to-end', () => {
   let bobToken = '';
   let bobId = '';
   let conversationId = '';
+  const sentPushes: Array<{ token: string; payload: FcmPayload }> = [];
+
+  const mockFcm: FcmSender = {
+    isEnabled: () => true,
+    sendToToken: async (token, payload) => {
+      sentPushes.push({ token, payload });
+      return true;
+    },
+  };
 
   beforeAll(async () => {
     const mem = newDb({ autoCreateForeignKeyIndices: true });
@@ -61,7 +71,7 @@ describe('Patra Server end-to-end', () => {
       uploadDir: tempUploadDir,
     });
 
-    patra = createPatraApp(db, config);
+    patra = createPatraApp(db, config, mockFcm);
     await new Promise<void>((resolve) => {
       patra.httpServer.listen(0, '127.0.0.1', () => resolve());
     });
@@ -129,6 +139,18 @@ describe('Patra Server end-to-end', () => {
       .send({ about: 'Building Patra!' });
     expect(patchRes.status).toBe(200);
     expect(patchRes.body.user.about).toBe('Building Patra!');
+
+    const bobFcmRes = await request(patra.app)
+      .patch('/api/auth/me')
+      .set('Authorization', `Bearer ${bobToken}`)
+      .send({ fcmToken: 'bob-fcm-device-token' });
+    expect(bobFcmRes.status).toBe(200);
+
+    const iceRes = await request(patra.app)
+      .get('/api/calls/ice-servers')
+      .set('Authorization', `Bearer ${aliceToken}`);
+    expect(iceRes.status).toBe(200);
+    expect(iceRes.body.iceServers.length).toBeGreaterThan(0);
 
     const searchRes = await request(patra.app)
       .get('/api/users?search=bob')
@@ -313,6 +335,18 @@ describe('Patra Server end-to-end', () => {
     const accepted = await callAcceptedPromise;
     expect(accepted.responderId).toBe(bobId);
 
+    const iceForwardPromise = waitForEvent<{ callId: string; candidate: { sdpMid: string } }>(
+      bobSocket,
+      'call:ice-candidate'
+    );
+    aliceSocket.emit('call:ice-candidate', {
+      callId: 'call-123',
+      peerId: bobId,
+      candidate: { sdpMid: '0', sdpMLineIndex: 0, sdp: 'candidate:1' },
+    });
+    const forwardedIce = await iceForwardPromise;
+    expect(forwardedIce.candidate.sdpMid).toBe('0');
+
     const callEndedPromise = waitForEvent<{ callId: string; endedBy: string }>(
       bobSocket,
       'call:ended'
@@ -320,6 +354,10 @@ describe('Patra Server end-to-end', () => {
     aliceSocket.emit('call:end', { callId: 'call-123', peerId: bobId });
     const ended = await callEndedPromise;
     expect(ended.endedBy).toBe(aliceId);
+
+    // Offline message + call invite should both trigger FCM pushes for Bob
+    expect(sentPushes.some((p) => p.token === 'bob-fcm-device-token' && p.payload.data?.type === 'chat')).toBe(true);
+    expect(sentPushes.some((p) => p.token === 'bob-fcm-device-token' && p.payload.data?.type === 'call')).toBe(true);
 
     aliceSocket.disconnect();
     bobSocket.disconnect();

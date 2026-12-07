@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { AppConfig } from '../config';
 import { DbClient } from '../db/pool';
 import { getOrCreateConversation } from '../routes/chats';
+import { FcmSender } from '../services/fcm';
 import { PresenceService } from '../services/presence';
 import { ConversationRow, MessageRow, toPublicMessage } from '../types';
 import { verifyAccessToken } from '../utils/auth';
@@ -83,11 +84,35 @@ function replyAck(ack: unknown, payload: Record<string, unknown>): void {
   }
 }
 
+async function getUserPushTarget(
+  db: DbClient,
+  targetUserId: string,
+  senderId: string
+): Promise<{ fcmToken: string | null; senderName: string }> {
+  const [targetRes, senderRes] = await Promise.all([
+    db.query<{ fcm_token: string | null }>(
+      'SELECT fcm_token FROM users WHERE id = $1 LIMIT 1',
+      [targetUserId]
+    ),
+    db.query<{ display_name: string; username: string }>(
+      'SELECT display_name, username FROM users WHERE id = $1 LIMIT 1',
+      [senderId]
+    ),
+  ]);
+
+  const sender = senderRes.rows[0];
+  return {
+    fcmToken: targetRes.rows[0]?.fcm_token ?? null,
+    senderName: sender?.display_name ?? sender?.username ?? 'Patra User',
+  };
+}
+
 export function attachSocketServer(
   httpServer: HttpServer,
   db: DbClient,
   config: AppConfig,
-  presence: PresenceService
+  presence: PresenceService,
+  fcm?: FcmSender
 ): SocketIOServer {
   const io = new SocketIOServer(httpServer, {
     cors: {
@@ -243,6 +268,26 @@ export function attachSocketServer(
         io.to(userRoom(data.recipientId)).emit('message:new', publicMsg);
         socket.to(userRoom(userId)).emit('message:new', publicMsg);
 
+        if (!recipientOnline && fcm?.isEnabled()) {
+          void getUserPushTarget(db, data.recipientId, userId).then(
+            ({ fcmToken, senderName }) => {
+              if (!fcmToken) return;
+              return fcm.sendToToken(fcmToken, {
+                title: senderName,
+                body:
+                  data.body?.trim() ||
+                  (data.type === 'image' ? 'Sent a photo' : 'Sent an attachment'),
+                data: {
+                  type: 'chat',
+                  conversationId: conv.id,
+                  senderId: userId,
+                  senderName,
+                },
+              });
+            }
+          );
+        }
+
         replyAck(ack, { ok: true, message: publicMsg });
       } catch (err) {
         replyAck(ack, {
@@ -367,7 +412,7 @@ export function attachSocketServer(
     });
 
     // Voice & Video Call Signaling (supports both WebRTC P2P & room-based SDKs)
-    socket.on('call:invite', (rawPayload: unknown, ack: unknown) => {
+    socket.on('call:invite', async (rawPayload: unknown, ack: unknown) => {
       const parsed = callInviteSchema.safeParse(rawPayload);
       if (!parsed.success || parsed.data.recipientId === userId) {
         replyAck(ack, { ok: false, error: 'Invalid call invite' });
@@ -383,6 +428,34 @@ export function attachSocketServer(
         roomId: parsed.data.roomId,
         offer: parsed.data.offer,
       });
+
+      if (fcm?.isEnabled()) {
+        try {
+          const { fcmToken, senderName } = await getUserPushTarget(
+            db,
+            parsed.data.recipientId,
+            userId
+          );
+          if (fcmToken) {
+            await fcm.sendToToken(fcmToken, {
+              title: `Incoming ${parsed.data.callType} call`,
+              body: `${senderName} is calling you on Patra`,
+              highPriority: true,
+              data: {
+                type: 'call',
+                callId: parsed.data.callId,
+                callerId: userId,
+                callerName: senderName,
+                callerUsername: username,
+                callType: parsed.data.callType,
+                roomId: parsed.data.roomId ?? parsed.data.callId,
+              },
+            });
+          }
+        } catch {
+          // Non-fatal push error
+        }
+      }
 
       replyAck(ack, { ok: true, recipientOnline });
     });

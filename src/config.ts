@@ -21,6 +21,8 @@ export interface AppConfig {
   uploadDir: string;
   maxFileSizeMb: number;
   corsOrigin: string;
+  firebaseServiceAccountJson: string | null;
+  iceServersJson: string | null;
 }
 
 export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
@@ -59,5 +61,11 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     maxFileSizeMb:
       overrides.maxFileSizeMb ?? Number(process.env.MAX_FILE_SIZE_MB || 20),
     corsOrigin: overrides.corsOrigin ?? process.env.CORS_ORIGIN ?? '*',
+    firebaseServiceAccountJson:
+      overrides.firebaseServiceAccountJson ??
+      process.env.FIREBASE_SERVICE_ACCOUNT_JSON ??
+      null,
+    iceServersJson:
+      overrides.iceServersJson ?? process.env.ICE_SERVERS_JSON ?? null,
   };
 }

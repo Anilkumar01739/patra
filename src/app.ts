@@ -6,9 +6,11 @@ import { Server as SocketIOServer } from 'socket.io';
 import { AppConfig } from './config';
 import { DbClient } from './db/pool';
 import { createAuthRouter } from './routes/auth';
+import { createCallsRouter } from './routes/calls';
 import { createChatsRouter } from './routes/chats';
 import { createMediaRouter } from './routes/media';
 import { createUsersRouter } from './routes/users';
+import { FcmSender, FcmService } from './services/fcm';
 import { PresenceService } from './services/presence';
 import { attachSocketServer } from './socket';
 
@@ -19,9 +21,14 @@ export interface PatraApp {
   presence: PresenceService;
 }
 
-export function createPatraApp(db: DbClient, config: AppConfig): PatraApp {
+export function createPatraApp(
+  db: DbClient,
+  config: AppConfig,
+  fcmSender?: FcmSender
+): PatraApp {
   const app = express();
   const presence = new PresenceService();
+  const fcm = fcmSender ?? new FcmService(config.firebaseServiceAccountJson);
 
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(
@@ -48,9 +55,10 @@ export function createPatraApp(db: DbClient, config: AppConfig): PatraApp {
   app.use('/api/users', createUsersRouter(db, config, presence));
   app.use('/api/chats', createChatsRouter(db, config, presence));
   app.use('/api/media', createMediaRouter(config));
+  app.use('/api/calls', createCallsRouter(config));
 
   const httpServer = http.createServer(app);
-  const io = attachSocketServer(httpServer, db, config, presence);
+  const io = attachSocketServer(httpServer, db, config, presence, fcm);
 
   return { app, httpServer, io, presence };
 }
