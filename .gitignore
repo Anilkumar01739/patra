@@ -1,11 +1,29 @@
+# Dependencies & build outputs
 node_modules/
 dist/
-.env
-uploads/*
-!uploads/.gitkeep
-*.log
 coverage/
+*.log
+
+# Environment & secret files (never commit)
+.env
+.env.*
+!.env.example
 .neon
-.env.local
+
+# Firebase & signing keys (never commit)
 **/google-services.json
 *-firebase-adminsdk-*.json
+*.jks
+*.keystore
+*.pem
+*.key
+
+# Android local config & builds
+android/.gradle/
+android/local.properties
+android/app/build/
+android/build/
+
+# Uploaded runtime media
+uploads/*
+!uploads/.gitkeep
