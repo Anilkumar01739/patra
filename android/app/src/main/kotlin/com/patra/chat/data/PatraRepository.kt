@@ -56,10 +56,6 @@ class PatraRepository(context: Context) {
 
     fun getBaseUrl(): String = cache.getBaseUrl()
 
-    fun setBaseUrl(url: String) {
-        cache.saveBaseUrl(url)
-    }
-
     fun resolveMediaUrl(pathOrUrl: String?): String? {
         if (pathOrUrl.isNullOrBlank()) return null
         return if (pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")) {

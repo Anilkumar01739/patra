@@ -15,15 +15,7 @@ class LocalCache(context: Context) {
         encodeDefaults = true
     }
 
-    fun getBaseUrl(): String =
-        prefs.getString(KEY_BASE_URL, BuildConfig.PATRA_BASE_URL)
-            ?.trimEnd('/')
-            ?.takeIf { it.isNotEmpty() }
-            ?: BuildConfig.PATRA_BASE_URL
-
-    fun saveBaseUrl(url: String) {
-        prefs.edit().putString(KEY_BASE_URL, url.trim().trimEnd('/')).apply()
-    }
+    fun getBaseUrl(): String = BuildConfig.PATRA_BASE_URL.trimEnd('/')
 
     fun getToken(): String? = prefs.getString(KEY_TOKEN, null)
 
@@ -66,12 +58,10 @@ class LocalCache(context: Context) {
     }
 
     fun clearSession() {
-        val savedBaseUrl = getBaseUrl()
-        prefs.edit().clear().putString(KEY_BASE_URL, savedBaseUrl).apply()
+        prefs.edit().clear().apply()
     }
 
     private companion object {
-        const val KEY_BASE_URL = "base_url"
         const val KEY_TOKEN = "token"
         const val KEY_USER = "user"
         const val KEY_CHATS = "chats"

@@ -55,7 +55,6 @@ fun ProfileScreen(
 
     var displayName by remember(user) { mutableStateOf(user?.displayName.orEmpty()) }
     var about by remember(user) { mutableStateOf(user?.about.orEmpty()) }
-    var serverUrl by remember { mutableStateOf(repository.getBaseUrl()) }
     var isSaving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
@@ -118,14 +117,6 @@ fun ProfileScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            OutlinedTextField(
-                value = serverUrl,
-                onValueChange = { serverUrl = it },
-                label = { Text("Patra Server URL") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
 
             if (message != null) {
                 Spacer(modifier = Modifier.height(10.dp))
@@ -142,7 +133,6 @@ fun ProfileScreen(
                 onClick = {
                     isSaving = true
                     message = null
-                    repository.setBaseUrl(serverUrl)
                     scope.launch {
                         val res = runCatching { repository.updateProfile(displayName, about) }
                         isSaving = false
