@@ -1,0 +1,44 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: patra-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: patra
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - patra_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d patra"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  patra-server:
+    build: .
+    container_name: patra-server
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      NODE_ENV: production
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/patra
+      DATABASE_SSL: "false"
+      JWT_SECRET: ${JWT_SECRET:-change-this-secret-in-production-32chars}
+      JWT_EXPIRES_IN: 30d
+      UPLOAD_DIR: /app/uploads
+      MAX_FILE_SIZE_MB: 20
+      CORS_ORIGIN: "*"
+    volumes:
+      - patra_uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  patra_pgdata:
+  patra_uploads:
