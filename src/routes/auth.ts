@@ -9,21 +9,35 @@ import { hashPassword, signAccessToken, verifyPassword } from '../utils/auth';
 import { normalizePhone } from '../utils/phone';
 
 const registerSchema = z.object({
-  phone: z.string().min(7).max(20),
+  phone: z.string().trim().min(7, 'Phone number must be at least 7 digits').max(20),
   username: z
     .string()
-    .min(3)
-    .max(30)
-    .regex(/^[a-zA-Z0-9_]+$/, 'Username can only contain letters, numbers, and _'),
-  displayName: z.string().min(1).max(60),
-  password: z.string().min(6).max(128),
-  about: z.string().max(160).optional(),
+    .trim()
+    .transform((val) => val.replace(/^@+/, ''))
+    .pipe(
+      z
+        .string()
+        .min(3, 'Username must be at least 3 characters')
+        .max(30, 'Username must be at most 30 characters')
+        .regex(/^[a-zA-Z0-9_]+$/, 'Username can only contain letters, numbers, and _ (no spaces)')
+    ),
+  displayName: z.string().trim().min(1, 'Full name is required').max(60),
+  password: z
+    .string()
+    .min(6, 'Password must be at least 6 characters')
+    .max(128),
+  about: z.string().trim().max(160).optional(),
 });
 
 const loginSchema = z.object({
-  identifier: z.string().min(3).max(60),
-  password: z.string().min(1).max(128),
+  identifier: z.string().trim().min(3, 'Enter a valid phone number or username').max(60),
+  password: z.string().min(1, 'Password is required').max(128),
 });
+
+function firstZodIssue(error: z.ZodError): string {
+  const issue = error.issues[0];
+  return issue?.message || 'Invalid input';
+}
 
 const updateProfileSchema = z.object({
   displayName: z.string().min(1).max(60).optional(),
@@ -39,7 +53,7 @@ export function createAuthRouter(db: DbClient, config: AppConfig): Router {
   router.post('/register', async (req, res) => {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid input', details: parsed.error.flatten() });
+      res.status(400).json({ error: firstZodIssue(parsed.error), details: parsed.error.flatten() });
       return;
     }
 
@@ -84,7 +98,7 @@ export function createAuthRouter(db: DbClient, config: AppConfig): Router {
   router.post('/login', async (req, res) => {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid input', details: parsed.error.flatten() });
+      res.status(400).json({ error: firstZodIssue(parsed.error), details: parsed.error.flatten() });
       return;
     }
 

@@ -7,3 +7,5 @@ uploads/*
 coverage/
 .neon
 .env.local
+**/google-services.json
+*-firebase-adminsdk-*.json

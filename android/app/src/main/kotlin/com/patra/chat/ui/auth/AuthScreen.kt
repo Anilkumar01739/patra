@@ -18,10 +18,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -41,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.patra.chat.data.PatraRepository
 import com.patra.chat.ui.theme.PatraTeal
@@ -60,6 +64,7 @@ fun AuthScreen(
     var username by remember { mutableStateOf("") }
     var displayName by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
 
     var showServerConfig by remember { mutableStateOf(false) }
     var serverUrl by remember { mutableStateOf(repository.getBaseUrl()) }
@@ -163,7 +168,15 @@ fun AuthScreen(
             value = password,
             onValueChange = { password = it },
             label = { Text("Password (min 6 chars)") },
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton(onClick = { showPassword = !showPassword }) {
+                    Icon(
+                        imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                        contentDescription = if (showPassword) "Hide password" else "Show password",
+                    )
+                }
+            },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -182,15 +195,43 @@ fun AuthScreen(
 
         Button(
             onClick = {
+                val cleanUsername = username.trim().removePrefix("@")
+                val cleanPhone = phone.trim()
+                val cleanName = displayName.trim()
+                val cleanId = identifier.trim()
+
+                val validationError = if (isRegister) {
+                    when {
+                        cleanName.isEmpty() -> "Please enter your full name"
+                        !cleanUsername.matches(Regex("^[a-zA-Z0-9_]{3,30}$")) ->
+                            "Username must be 3-30 chars (letters, numbers, _ only, no spaces)"
+                        cleanPhone.filter { it.isDigit() }.length < 7 ->
+                            "Please enter a valid phone number"
+                        password.length < 6 -> "Password must be at least 6 characters"
+                        else -> null
+                    }
+                } else {
+                    when {
+                        cleanId.length < 3 -> "Enter your phone number or username"
+                        password.isEmpty() -> "Please enter your password"
+                        else -> null
+                    }
+                }
+
+                if (validationError != null) {
+                    errorMessage = validationError
+                    return@Button
+                }
+
                 errorMessage = null
                 isLoading = true
                 repository.setBaseUrl(serverUrl)
                 scope.launch {
                     val result = runCatching {
                         if (isRegister) {
-                            repository.register(phone, username, displayName, password)
+                            repository.register(cleanPhone, cleanUsername, cleanName, password)
                         } else {
-                            repository.login(identifier, password)
+                            repository.login(cleanId, password)
                         }
                     }
                     isLoading = false
