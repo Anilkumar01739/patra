@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/patra-logo.svg" alt="Patra Logo" width="96" height="96" />
+</p>
+
 # Patra — Real-Time Messaging, Calling & Android Chat App
 
 **Patra** is a full-stack, WhatsApp-style real-time messaging and WebRTC audio/video calling platform consisting of:

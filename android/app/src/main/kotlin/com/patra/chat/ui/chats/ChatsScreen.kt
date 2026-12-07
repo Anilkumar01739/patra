@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,10 +54,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.patra.chat.R
 import com.patra.chat.data.ChatSummaryDto
 import com.patra.chat.data.PatraRepository
 import com.patra.chat.data.SocketConnectionState
@@ -116,17 +119,25 @@ fun ChatsScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text("Patra", fontWeight = FontWeight.Bold)
-                        Text(
-                            text = when (socketState) {
-                                SocketConnectionState.CONNECTED -> "Connected"
-                                SocketConnectionState.CONNECTING -> "Connecting..."
-                                SocketConnectionState.DISCONNECTED -> "Offline"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.85f),
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_patra_logo),
+                            contentDescription = "Patra Logo",
+                            modifier = Modifier.size(32.dp),
                         )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text("Patra", fontWeight = FontWeight.Bold)
+                            Text(
+                                text = when (socketState) {
+                                    SocketConnectionState.CONNECTED -> "Connected"
+                                    SocketConnectionState.CONNECTING -> "Connecting..."
+                                    SocketConnectionState.DISCONNECTED -> "Offline"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.85f),
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

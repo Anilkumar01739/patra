@@ -15,6 +15,7 @@ coverage/
 *-firebase-adminsdk-*.json
 *.jks
 *.keystore
+keystore.properties
 *.pem
 *.key
 
