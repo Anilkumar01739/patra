@@ -145,3 +145,8 @@ The debug APK is generated at `android/app/build/outputs/apk/debug/app-debug.apk
 ## Cloud Deployment (Neon + Render)
 1. **Database:** Provision a free PostgreSQL database on [Neon](https://console.neon.tech/) (or link via `neon init`). Tables (`users`, `conversations`, `messages`) are created automatically by `runMigrations` on server startup.
 2. **Backend:** Deploy on [Render](https://dashboard.render.com/) using `render.yaml` (`npm ci && npm run build` -> `npm start`, health check at `/health`) and configure `DATABASE_URL`, `DATABASE_SSL=true`, `JWT_SECRET`, and optionally `FIREBASE_SERVICE_ACCOUNT_JSON` and `ICE_SERVERS_JSON` in Render's **Environment** tab.
+
+---
+
+## License
+This project is licensed under the [MIT License](LICENSE) — anyone is free to use, modify, and distribute it.
