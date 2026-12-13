@@ -337,6 +337,31 @@ describe('Patra Server end-to-end', () => {
     expect(historyRes.body.messages[1].replyTo?.body).toBe('Namaste Bob!');
     expect(historyRes.body.messages[2].replyTo?.body).toBe('Kaise ho?');
 
+    // 6b. Delete chat for Bob (hides & clears history for Bob, keeps Alice intact)
+    const delRes = await request(patra.app)
+      .delete(`/api/chats/${conversationId}`)
+      .set('Authorization', `Bearer ${bobToken}`);
+    expect(delRes.status).toBe(200);
+    expect(delRes.body.ok).toBe(true);
+
+    const bobChatsAfterDelete = await request(patra.app)
+      .get('/api/chats')
+      .set('Authorization', `Bearer ${bobToken}`);
+    expect(bobChatsAfterDelete.status).toBe(200);
+    expect(bobChatsAfterDelete.body.chats).toHaveLength(0);
+
+    const bobHistoryAfterDelete = await request(patra.app)
+      .get(`/api/chats/${conversationId}/messages`)
+      .set('Authorization', `Bearer ${bobToken}`);
+    expect(bobHistoryAfterDelete.status).toBe(200);
+    expect(bobHistoryAfterDelete.body.messages).toHaveLength(0);
+
+    const aliceChatsAfterBobDelete = await request(patra.app)
+      .get('/api/chats')
+      .set('Authorization', `Bearer ${aliceToken}`);
+    expect(aliceChatsAfterBobDelete.status).toBe(200);
+    expect(aliceChatsAfterBobDelete.body.chats).toHaveLength(1);
+
     // 7. Voice/Video Call Signaling
     const incomingCallPromise = waitForEvent<{
       callId: string;

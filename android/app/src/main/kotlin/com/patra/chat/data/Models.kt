@@ -81,6 +81,12 @@ data class SendMessageResponse(
 )
 
 @Serializable
+data class DeleteChatResponse(
+    val ok: Boolean = true,
+    val chatId: String = "",
+)
+
+@Serializable
 data class ChatSummaryDto(
     val id: String,
     val updatedAt: String = "",

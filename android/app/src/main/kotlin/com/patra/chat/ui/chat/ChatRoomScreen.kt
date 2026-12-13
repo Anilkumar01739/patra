@@ -47,8 +47,11 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -90,6 +93,7 @@ import com.patra.chat.data.MessageDto
 import com.patra.chat.data.PatraRepository
 import com.patra.chat.data.ReplyPreviewDto
 import com.patra.chat.data.UserDto
+import com.patra.chat.ui.components.DeleteChatDialog
 import com.patra.chat.ui.components.MessageTickIcon
 import com.patra.chat.ui.components.UserAvatar
 import com.patra.chat.ui.components.formatShortTime
@@ -131,6 +135,9 @@ fun ChatRoomScreen(
     var isUploading by remember { mutableStateOf(false) }
     var errorBanner by remember { mutableStateOf<String?>(null) }
     var pendingCallType by remember { mutableStateOf<String?>(null) }
+    var showMenu by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    var isDeleting by remember { mutableStateOf(false) }
 
     fun buildReplyPreview(msg: MessageDto?): ReplyPreviewDto? {
         if (msg == null || msg.id.startsWith("local-")) return null
@@ -300,6 +307,23 @@ fun ChatRoomScreen(
                     IconButton(onClick = { requestAndStartCall("video") }) {
                         Icon(Icons.Filled.Videocam, contentDescription = "Video Call")
                     }
+                    Box {
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "More options")
+                        }
+                        DropdownMenu(
+                            expanded = showMenu,
+                            onDismissRequest = { showMenu = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Delete chat") },
+                                onClick = {
+                                    showMenu = false
+                                    showDeleteDialog = true
+                                },
+                            )
+                        }
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = PatraTeal,
@@ -462,6 +486,25 @@ fun ChatRoomScreen(
             }
         }
     }
+
+    if (showDeleteDialog) {
+        DeleteChatDialog(
+            displayName = liveOtherUser.displayName,
+            isDeleting = isDeleting,
+            onConfirm = {
+                isDeleting = true
+                scope.launch {
+                    val res = runCatching { repository.deleteChat(chatId) }
+                    isDeleting = false
+                    showDeleteDialog = false
+                    res.onSuccess { onBack() }.onFailure {
+                        errorBanner = it.message ?: "Failed to delete chat"
+                    }
+                }
+            },
+            onDismiss = { showDeleteDialog = false },
+        )
+    }
 }
 
 @Composable
@@ -515,6 +558,25 @@ private fun ReplyComposerBanner(
                 Icon(Icons.Filled.Close, contentDescription = "Cancel reply")
             }
         }
+    }
+
+    if (showDeleteDialog) {
+        DeleteChatDialog(
+            displayName = liveOtherUser.displayName,
+            isDeleting = isDeleting,
+            onConfirm = {
+                isDeleting = true
+                scope.launch {
+                    val res = runCatching { repository.deleteChat(chatId) }
+                    isDeleting = false
+                    showDeleteDialog = false
+                    res.onSuccess { onBack() }.onFailure {
+                        errorBanner = it.message ?: "Failed to delete chat"
+                    }
+                }
+            },
+            onDismiss = { showDeleteDialog = false },
+        )
     }
 }
 
@@ -681,5 +743,24 @@ private fun MessageBubble(
                 }
             }
         }
+    }
+
+    if (showDeleteDialog) {
+        DeleteChatDialog(
+            displayName = liveOtherUser.displayName,
+            isDeleting = isDeleting,
+            onConfirm = {
+                isDeleting = true
+                scope.launch {
+                    val res = runCatching { repository.deleteChat(chatId) }
+                    isDeleting = false
+                    showDeleteDialog = false
+                    res.onSuccess { onBack() }.onFailure {
+                        errorBanner = it.message ?: "Failed to delete chat"
+                    }
+                }
+            },
+            onDismiss = { showDeleteDialog = false },
+        )
     }
 }

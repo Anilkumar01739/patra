@@ -86,6 +86,9 @@ class PatraApiClient(
         return postJson("/api/chats/$chatId/messages", body, authenticated = true)
     }
 
+    suspend fun deleteChat(chatId: String): DeleteChatResponse =
+        deleteJson("/api/chats/$chatId")
+
     suspend fun uploadMedia(
         bytes: ByteArray,
         filename: String,
@@ -110,6 +113,12 @@ class PatraApiClient(
     private suspend inline fun <reified T> getJson(path: String): T =
         withContext(Dispatchers.IO) {
             val request = buildRequest(path, authenticated = true).get().build()
+            execute(request)
+        }
+
+    private suspend inline fun <reified T> deleteJson(path: String): T =
+        withContext(Dispatchers.IO) {
+            val request = buildRequest(path, authenticated = true).delete().build()
             execute(request)
         }
 

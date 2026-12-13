@@ -57,6 +57,10 @@ class LocalCache(context: Context) {
             .getOrDefault(emptyList())
     }
 
+    fun removeMessages(chatId: String) {
+        prefs.edit().remove("$KEY_MESSAGES_PREFIX$chatId").apply()
+    }
+
     fun clearSession() {
         prefs.edit().clear().apply()
     }

@@ -29,6 +29,10 @@ export interface ConversationRow {
   id: string;
   user_a_id: string;
   user_b_id: string;
+  hidden_a?: boolean;
+  hidden_b?: boolean;
+  cleared_a_at?: Date | string | null;
+  cleared_b_at?: Date | string | null;
   created_at: Date | string;
   updated_at: Date | string;
 }

@@ -276,9 +276,12 @@ export async function sendAndDispatchMessage(params: {
     }
   }
 
-  // Update conversation ordering & fire offline push without delaying ack
+  // Unhide conversation for both participants & update ordering without delaying ack
   void db
-    .query('UPDATE conversations SET updated_at = $1 WHERE id = $2', [now, conv.id])
+    .query(
+      'UPDATE conversations SET updated_at = $1, hidden_a = FALSE, hidden_b = FALSE WHERE id = $2',
+      [now, conv.id]
+    )
     .catch(() => undefined);
 
   if (!recipientOnline && fcm?.isEnabled()) {

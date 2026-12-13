@@ -164,6 +164,21 @@ class PatraRepository(context: Context) {
         return created
     }
 
+    suspend fun deleteChat(chatId: String) {
+        api.deleteChat(chatId)
+        if (_activeChatId.value == chatId) {
+            _activeChatId.value = null
+        }
+        _chats.update { current ->
+            val updated = current.filterNot { it.id == chatId }
+            cache.saveChats(updated)
+            updated
+        }
+        _messagesByChat.update { it - chatId }
+        _typingByChat.update { it - chatId }
+        cache.removeMessages(chatId)
+    }
+
     suspend fun loadMessages(chatId: String): List<MessageDto> {
         val cached = cache.getMessages(chatId)
         if (cached.isNotEmpty() && _messagesByChat.value[chatId].isNullOrEmpty()) {

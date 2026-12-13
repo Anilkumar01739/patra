@@ -5,9 +5,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,7 +54,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +66,7 @@ import com.patra.chat.R
 import com.patra.chat.data.ChatSummaryDto
 import com.patra.chat.data.PatraRepository
 import com.patra.chat.data.SocketConnectionState
+import com.patra.chat.ui.components.DeleteChatDialog
 import com.patra.chat.ui.components.MessageTickIcon
 import com.patra.chat.ui.components.UserAvatar
 import com.patra.chat.ui.components.formatShortTime
@@ -88,6 +92,8 @@ fun ChatsScreen(
 
     var query by remember { mutableStateOf("") }
     var isRefreshing by remember { mutableStateOf(false) }
+    var chatToDelete by remember { mutableStateOf<ChatSummaryDto?>(null) }
+    var isDeleting by remember { mutableStateOf(false) }
 
     val notificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -227,6 +233,7 @@ fun ChatsScreen(
                             currentUserId = currentUser?.id.orEmpty(),
                             isTyping = typingMap[chat.id] == true,
                             onClick = { onOpenChat(chat) },
+                            onLongClick = { chatToDelete = chat },
                         )
                         HorizontalDivider(modifier = Modifier.padding(start = 74.dp))
                     }
@@ -234,15 +241,35 @@ fun ChatsScreen(
             }
         }
     }
+
+    if (chatToDelete != null) {
+        val target = chatToDelete!!
+        DeleteChatDialog(
+            displayName = target.otherUser?.displayName ?: "this user",
+            isDeleting = isDeleting,
+            onConfirm = {
+                isDeleting = true
+                scope.launch {
+                    runCatching { repository.deleteChat(target.id) }
+                    isDeleting = false
+                    chatToDelete = null
+                }
+            },
+            onDismiss = { chatToDelete = null },
+        )
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatListItem(
     chat: ChatSummaryDto,
     currentUserId: String,
     isTyping: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
     val other = chat.otherUser
     val name = other?.displayName ?: "Unknown User"
     val lastMsg = chat.lastMessage
@@ -250,7 +277,13 @@ private fun ChatListItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
