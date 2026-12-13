@@ -559,25 +559,6 @@ private fun ReplyComposerBanner(
             }
         }
     }
-
-    if (showDeleteDialog) {
-        DeleteChatDialog(
-            displayName = liveOtherUser.displayName,
-            isDeleting = isDeleting,
-            onConfirm = {
-                isDeleting = true
-                scope.launch {
-                    val res = runCatching { repository.deleteChat(chatId) }
-                    isDeleting = false
-                    showDeleteDialog = false
-                    res.onSuccess { onBack() }.onFailure {
-                        errorBanner = it.message ?: "Failed to delete chat"
-                    }
-                }
-            },
-            onDismiss = { showDeleteDialog = false },
-        )
-    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -743,24 +724,5 @@ private fun MessageBubble(
                 }
             }
         }
-    }
-
-    if (showDeleteDialog) {
-        DeleteChatDialog(
-            displayName = liveOtherUser.displayName,
-            isDeleting = isDeleting,
-            onConfirm = {
-                isDeleting = true
-                scope.launch {
-                    val res = runCatching { repository.deleteChat(chatId) }
-                    isDeleting = false
-                    showDeleteDialog = false
-                    res.onSuccess { onBack() }.onFailure {
-                        errorBanner = it.message ?: "Failed to delete chat"
-                    }
-                }
-            },
-            onDismiss = { showDeleteDialog = false },
-        )
     }
 }
