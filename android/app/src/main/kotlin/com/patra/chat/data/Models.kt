@@ -36,6 +36,15 @@ data class SyncContactsResponse(
 )
 
 @Serializable
+data class ReplyPreviewDto(
+    val id: String,
+    val senderId: String,
+    val senderName: String,
+    val type: String = "text",
+    val body: String? = null,
+)
+
+@Serializable
 data class MessageDto(
     val id: String,
     val conversationId: String,
@@ -47,9 +56,28 @@ data class MessageDto(
     val mediaMime: String? = null,
     val mediaSize: Int? = null,
     val status: String = "sent",
+    val replyToId: String? = null,
+    val replyTo: ReplyPreviewDto? = null,
     val deliveredAt: String? = null,
     val readAt: String? = null,
     val createdAt: String = "",
+)
+
+@Serializable
+data class SendMessageRequest(
+    val recipientId: String,
+    val clientMsgId: String,
+    val type: String = "text",
+    val body: String? = null,
+    val mediaUrl: String? = null,
+    val mediaMime: String? = null,
+    val mediaSize: Int? = null,
+    val replyToId: String? = null,
+)
+
+@Serializable
+data class SendMessageResponse(
+    val message: MessageDto,
 )
 
 @Serializable

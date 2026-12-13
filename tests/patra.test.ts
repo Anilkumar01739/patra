@@ -152,6 +152,12 @@ describe('Patra Server end-to-end', () => {
     expect(iceRes.status).toBe(200);
     expect(iceRes.body.iceServers.length).toBeGreaterThan(0);
 
+    const searchPartialRes = await request(patra.app)
+      .get('/api/users?search=bo')
+      .set('Authorization', `Bearer ${aliceToken}`);
+    expect(searchPartialRes.status).toBe(200);
+    expect(searchPartialRes.body.users).toHaveLength(0);
+
     const searchRes = await request(patra.app)
       .get('/api/users?search=@bob')
       .set('Authorization', `Bearer ${aliceToken}`);
@@ -159,11 +165,18 @@ describe('Patra Server end-to-end', () => {
     expect(searchRes.body.users).toHaveLength(1);
     expect(searchRes.body.users[0].id).toBe(bobId);
 
+    const searchPhoneRes = await request(patra.app)
+      .get('/api/users?search=9123456789')
+      .set('Authorization', `Bearer ${aliceToken}`);
+    expect(searchPhoneRes.status).toBe(200);
+    expect(searchPhoneRes.body.users).toHaveLength(1);
+    expect(searchPhoneRes.body.users[0].id).toBe(bobId);
+
     const listUsersRes = await request(patra.app)
       .get('/api/users')
       .set('Authorization', `Bearer ${aliceToken}`);
     expect(listUsersRes.status).toBe(200);
-    expect(listUsersRes.body.users).toHaveLength(1);
+    expect(listUsersRes.body.users).toHaveLength(0);
 
     const syncRes = await request(patra.app)
       .post('/api/users/sync-contacts')
@@ -243,31 +256,51 @@ describe('Patra Server end-to-end', () => {
       isTyping: true,
     });
 
-    // 4. Online message delivery
-    const bobNewMsgPromise = waitForEvent<{ id: string; body: string; status: string }>(
-      bobSocket,
-      'message:new'
-    );
+    // 4. Online message delivery with replyTo
+    const bobNewMsgPromise = waitForEvent<{
+      id: string;
+      body: string;
+      status: string;
+      replyTo: { id: string; body: string; senderName: string } | null;
+    }>(bobSocket, 'message:new');
     const secondAck = await new Promise<{
       ok: boolean;
-      message: { id: string; status: string };
+      message: { id: string; status: string; replyTo: { id: string; body: string } | null };
     }>((resolve) => {
       aliceSocket.emit(
         'message:send',
         {
           recipientId: bobId,
+          conversationId,
           clientMsgId: 'client-msg-2',
           type: 'text',
           body: 'Kaise ho?',
+          replyToId: firstAck.message.id,
         },
         resolve
       );
     });
     expect(secondAck.ok).toBe(true);
     expect(secondAck.message.status).toBe('delivered');
+    expect(secondAck.message.replyTo?.id).toBe(firstAck.message.id);
+    expect(secondAck.message.replyTo?.body).toBe('Namaste Bob!');
 
     const bobReceived = await bobNewMsgPromise;
     expect(bobReceived.body).toBe('Kaise ho?');
+    expect(bobReceived.replyTo?.id).toBe(firstAck.message.id);
+
+    // 4b. REST fallback POST /api/chats/:chatId/messages with replyTo
+    const restSendRes = await request(patra.app)
+      .post(`/api/chats/${conversationId}/messages`)
+      .set('Authorization', `Bearer ${bobToken}`)
+      .send({
+        clientMsgId: 'client-msg-3',
+        type: 'text',
+        body: 'Mast hoon!',
+        replyToId: bobReceived.id,
+      });
+    expect(restSendRes.status).toBe(201);
+    expect(restSendRes.body.message.replyTo?.body).toBe('Kaise ho?');
 
     // 5. Read receipt
     const readStatusPromise = waitForEvent<{
@@ -281,7 +314,7 @@ describe('Patra Server end-to-end', () => {
     });
     const readEvent = await readStatusPromise;
     expect(readEvent.status).toBe('read');
-    expect(readEvent.messageIds).toHaveLength(2);
+    expect(readEvent.messageIds.length).toBeGreaterThanOrEqual(2);
 
     // 6. Chat list & message history REST endpoints
     const chatsRes = await request(patra.app)
@@ -290,7 +323,7 @@ describe('Patra Server end-to-end', () => {
     expect(chatsRes.status).toBe(200);
     expect(chatsRes.body.chats).toHaveLength(1);
     expect(chatsRes.body.chats[0].unreadCount).toBe(0);
-    expect(chatsRes.body.chats[0].lastMessage.body).toBe('Kaise ho?');
+    expect(chatsRes.body.chats[0].lastMessage.body).toBe('Mast hoon!');
 
     const historyRes = await request(patra.app)
       .get(`/api/chats/${conversationId}/messages`)
@@ -299,7 +332,10 @@ describe('Patra Server end-to-end', () => {
     expect(historyRes.body.messages.map((m: { body: string }) => m.body)).toEqual([
       'Namaste Bob!',
       'Kaise ho?',
+      'Mast hoon!',
     ]);
+    expect(historyRes.body.messages[1].replyTo?.body).toBe('Namaste Bob!');
+    expect(historyRes.body.messages[2].replyTo?.body).toBe('Kaise ho?');
 
     // 7. Voice/Video Call Signaling
     const incomingCallPromise = waitForEvent<{

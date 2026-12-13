@@ -80,4 +80,31 @@ class ModelsTest {
         assertEquals("text", msg.type)
         assertEquals("sent", msg.status)
     }
+
+    @Test
+    fun parsesReplyPreviewInMessageDto() {
+        val raw = """
+            {
+              "id": "m3",
+              "conversationId": "c1",
+              "senderId": "u2",
+              "type": "text",
+              "body": "Haan theek hoon",
+              "status": "delivered",
+              "replyToId": "m1",
+              "replyTo": {
+                "id": "m1",
+                "senderId": "u1",
+                "senderName": "Anil",
+                "type": "text",
+                "body": "Kaise ho?"
+              },
+              "createdAt": "2026-12-13T12:00:00.000Z"
+            }
+        """.trimIndent()
+        val parsed = json.decodeFromString<MessageDto>(raw)
+        assertEquals("m1", parsed.replyToId)
+        assertEquals("Anil", parsed.replyTo?.senderName)
+        assertEquals("Kaise ho?", parsed.replyTo?.body)
+    }
 }

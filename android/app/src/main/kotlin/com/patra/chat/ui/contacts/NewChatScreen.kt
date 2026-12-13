@@ -73,28 +73,12 @@ fun NewChatScreen(
 
     var searchQuery by remember { mutableStateOf("") }
     var users by remember { mutableStateOf<List<UserDto>>(emptyList()) }
+    var syncedContacts by remember { mutableStateOf<List<UserDto>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
-    var statusText by remember { mutableStateOf<String?>(null) }
-    var permissionDenied by remember { mutableStateOf(false) }
-
-    fun loadAllUsers() {
-        scope.launch {
-            isLoading = true
-            statusText = null
-            val result = runCatching { repository.searchUsers("") }
-            isLoading = false
-            result.onSuccess { list ->
-                users = list
-                statusText = if (list.isEmpty()) {
-                    "No other users registered on Patra yet."
-                } else {
-                    "${list.size} Patra user(s) available"
-                }
-            }.onFailure { err ->
-                statusText = err.message ?: "Failed to load users"
-            }
-        }
+    var statusText by remember {
+        mutableStateOf<String?>("Enter an exact @username or phone number, or sync your phone contacts.")
     }
+    var permissionDenied by remember { mutableStateOf(false) }
 
     fun runContactsSync() {
         scope.launch {
@@ -104,14 +88,12 @@ fun NewChatScreen(
             val result = runCatching { repository.syncPhoneContacts() }
             isLoading = false
             result.onSuccess { (scannedCount, synced) ->
-                if (synced.isNotEmpty()) {
-                    users = synced
-                    statusText = "Scanned $scannedCount phone number(s) • ${synced.size} on Patra"
-                } else if (scannedCount == 0) {
-                    statusText = "No phone contacts found on this device."
-                } else {
-                    statusText = "Scanned $scannedCount phone number(s) — none registered on Patra yet. Showing all Patra users below."
-                    loadAllUsers()
+                syncedContacts = synced
+                users = synced
+                statusText = when {
+                    synced.isNotEmpty() -> "Scanned $scannedCount contact(s) • ${synced.size} on Patra"
+                    scannedCount == 0 -> "No phone contacts found on this device."
+                    else -> "Scanned $scannedCount contact(s) — none on Patra yet. Search by exact @username or phone."
                 }
             }.onFailure { err ->
                 statusText = err.message ?: "Failed to sync contacts"
@@ -127,17 +109,27 @@ fun NewChatScreen(
             runContactsSync()
         } else {
             permissionDenied = true
-            statusText = "Contacts permission denied. Grant it in App Settings or search/tap a user below."
+            statusText = "Contacts permission denied. Grant it in App Settings or search by exact @username / phone."
         }
     }
 
     LaunchedEffect(searchQuery) {
         val q = searchQuery.trim()
         if (q.isEmpty()) {
-            loadAllUsers()
+            users = syncedContacts
+            statusText = if (syncedContacts.isEmpty()) {
+                "Enter an exact @username or phone number, or sync your phone contacts."
+            } else {
+                "${syncedContacts.size} synced contact(s) on Patra"
+            }
             return@LaunchedEffect
         }
-        if (q.length < 2) return@LaunchedEffect
+        val clean = q.removePrefix("@")
+        if (clean.length < 3) {
+            users = emptyList()
+            statusText = "Type the full username or phone number to find a user"
+            return@LaunchedEffect
+        }
         delay(300)
         isLoading = true
         statusText = null
@@ -145,7 +137,11 @@ fun NewChatScreen(
         isLoading = false
         result.onSuccess { found ->
             users = found
-            statusText = if (found.isEmpty()) "No Patra users matching \"$q\"" else null
+            statusText = if (found.isEmpty()) {
+                "No user found with exact ID or phone \"$q\""
+            } else {
+                null
+            }
         }.onFailure { err ->
             statusText = err.message ?: "Search failed"
         }
@@ -154,7 +150,7 @@ fun NewChatScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Select Contact") },
+                title = { Text("Find Contact") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -177,7 +173,7 @@ fun NewChatScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search @username, name, or phone...") },
+                placeholder = { Text("Exact @username or phone number...") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 singleLine = true,
                 shape = RoundedCornerShape(24.dp),
@@ -233,7 +229,7 @@ fun NewChatScreen(
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text("Finding Patra users...")
+                    Text("Searching...")
                 }
             }
 

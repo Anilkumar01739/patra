@@ -44,9 +44,18 @@ export interface MessageRow {
   media_mime: string | null;
   media_size: number | null;
   status: MessageStatus;
+  reply_to_id?: string | null;
   delivered_at: Date | string | null;
   read_at: Date | string | null;
   created_at: Date | string;
+}
+
+export interface ReplyPreview {
+  id: string;
+  senderId: string;
+  senderName: string;
+  type: MessageType;
+  body: string | null;
 }
 
 export interface MessagePublic {
@@ -60,6 +69,8 @@ export interface MessagePublic {
   mediaMime: string | null;
   mediaSize: number | null;
   status: MessageStatus;
+  replyToId: string | null;
+  replyTo: ReplyPreview | null;
   deliveredAt: string | null;
   readAt: string | null;
   createdAt: string;
@@ -83,7 +94,10 @@ export function toPublicUser(row: UserRow, isOnline?: boolean): UserPublic {
   };
 }
 
-export function toPublicMessage(row: MessageRow): MessagePublic {
+export function toPublicMessage(
+  row: MessageRow,
+  replyTo: ReplyPreview | null = null
+): MessagePublic {
   return {
     id: row.id,
     conversationId: row.conversation_id,
@@ -95,6 +109,8 @@ export function toPublicMessage(row: MessageRow): MessagePublic {
     mediaMime: row.media_mime,
     mediaSize: row.media_size,
     status: row.status,
+    replyToId: row.reply_to_id ?? null,
+    replyTo,
     deliveredAt: toIso(row.delivered_at),
     readAt: toIso(row.read_at),
     createdAt: toIso(row.created_at) ?? new Date().toISOString(),

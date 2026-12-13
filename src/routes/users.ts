@@ -21,40 +21,31 @@ export function createUsersRouter(
 
   router.use(requireAuth);
 
+  /**
+   * Privacy-preserving lookup: returns no users when search is empty,
+   * and matches only exact username (with or without @) or exact phone number.
+   */
   router.get('/', async (req: AuthenticatedRequest, res) => {
     const rawSearch = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const cleanSearch = rawSearch.replace(/^@+/, '').trim();
 
     if (!cleanSearch) {
-      const recent = await db.query<UserRow>(
-        `SELECT * FROM users
-         WHERE id <> $1
-         ORDER BY last_seen_at DESC, display_name ASC
-         LIMIT 25`,
-        [req.userId]
-      );
-      res.json({
-        users: recent.rows.map((u) => toPublicUser(u, presence.isOnline(u.id))),
-      });
+      res.json({ users: [] });
       return;
     }
 
-    const pattern = `%${cleanSearch.toLowerCase()}%`;
+    const exactUsername = cleanSearch.toLowerCase();
     const normalizedPhone = normalizePhone(cleanSearch);
-    const digitsOnly = cleanSearch.replace(/\D/g, '');
-    const phonePattern = `%${normalizedPhone || digitsOnly || cleanSearch}%`;
 
     const result = await db.query<UserRow>(
       `SELECT * FROM users
        WHERE id <> $1
          AND (
-           LOWER(username) LIKE $2
-           OR LOWER(display_name) LIKE $2
-           OR phone LIKE $3
+           LOWER(username) = $2
+           OR ($3 <> '' AND phone = $3)
          )
-       ORDER BY display_name ASC
-       LIMIT 25`,
-      [req.userId, pattern, phonePattern]
+       LIMIT 5`,
+      [req.userId, exactUsername, normalizedPhone]
     );
 
     res.json({

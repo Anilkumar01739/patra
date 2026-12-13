@@ -5,6 +5,7 @@ import android.provider.ContactsContract
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
 import com.patra.chat.call.WebRtcCallManager
+import java.time.Instant
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class PatraRepository(context: Context) {
     private val appContext = context.applicationContext
@@ -174,14 +176,39 @@ class PatraRepository(context: Context) {
         return remote
     }
 
-    suspend fun sendTextMessage(recipientId: String, chatId: String, body: String): Result<MessageDto> {
+    suspend fun sendTextMessage(
+        recipientId: String,
+        chatId: String,
+        body: String,
+        replyTo: ReplyPreviewDto? = null,
+    ): Result<MessageDto> {
         val clientMsgId = UUID.randomUUID().toString()
-        return sendViaSocket(
-            recipientId = recipientId,
+        val senderId = _currentUser.value?.id.orEmpty()
+        val optimistic = MessageDto(
+            id = "local-$clientMsgId",
+            conversationId = chatId,
+            senderId = senderId,
             clientMsgId = clientMsgId,
             type = "text",
             body = body,
+            status = "sending",
+            replyToId = replyTo?.id,
+            replyTo = replyTo,
+            createdAt = Instant.now().toString(),
         )
+        appendMessage(optimistic)
+        updateChatLastMessage(optimistic, incrementUnread = false)
+
+        return sendWithFallback(
+            recipientId = recipientId,
+            chatId = chatId,
+            clientMsgId = clientMsgId,
+            type = "text",
+            body = body,
+            replyToId = replyTo?.id,
+        ).onFailure {
+            markOptimisticFailed(chatId, clientMsgId)
+        }
     }
 
     suspend fun sendImageMessage(
@@ -191,20 +218,44 @@ class PatraRepository(context: Context) {
         filename: String,
         mimeType: String,
         caption: String? = null,
+        replyTo: ReplyPreviewDto? = null,
     ): Result<MessageDto> {
         val uploaded = runCatching { api.uploadMedia(bytes, filename, mimeType) }
             .getOrElse { return Result.failure(it) }
 
         val clientMsgId = UUID.randomUUID().toString()
-        return sendViaSocket(
-            recipientId = recipientId,
+        val senderId = _currentUser.value?.id.orEmpty()
+        val optimistic = MessageDto(
+            id = "local-$clientMsgId",
+            conversationId = chatId,
+            senderId = senderId,
             clientMsgId = clientMsgId,
             type = "image",
             body = caption?.takeIf { it.isNotBlank() },
             mediaUrl = uploaded.mediaUrl,
             mediaMime = uploaded.mimeType,
             mediaSize = uploaded.size,
+            status = "sending",
+            replyToId = replyTo?.id,
+            replyTo = replyTo,
+            createdAt = Instant.now().toString(),
         )
+        appendMessage(optimistic)
+        updateChatLastMessage(optimistic, incrementUnread = false)
+
+        return sendWithFallback(
+            recipientId = recipientId,
+            chatId = chatId,
+            clientMsgId = clientMsgId,
+            type = "image",
+            body = caption?.takeIf { it.isNotBlank() },
+            mediaUrl = uploaded.mediaUrl,
+            mediaMime = uploaded.mimeType,
+            mediaSize = uploaded.size,
+            replyToId = replyTo?.id,
+        ).onFailure {
+            markOptimisticFailed(chatId, clientMsgId)
+        }
     }
 
     suspend fun searchUsers(query: String): List<UserDto> = api.searchUsers(query).users
@@ -322,23 +373,79 @@ class PatraRepository(context: Context) {
         webRtcCallManager.releaseSession()
     }
 
-    private suspend fun sendViaSocket(
+    private suspend fun sendWithFallback(
         recipientId: String,
+        chatId: String,
         clientMsgId: String,
         type: String,
         body: String? = null,
         mediaUrl: String? = null,
         mediaMime: String? = null,
         mediaSize: Int? = null,
+        replyToId: String? = null,
+    ): Result<MessageDto> {
+        if (socketManager.isConnected()) {
+            val socketResult = withTimeoutOrNull(4500) {
+                sendViaSocket(
+                    recipientId = recipientId,
+                    chatId = chatId,
+                    clientMsgId = clientMsgId,
+                    type = type,
+                    body = body,
+                    mediaUrl = mediaUrl,
+                    mediaMime = mediaMime,
+                    mediaSize = mediaSize,
+                    replyToId = replyToId,
+                )
+            }
+            if (socketResult != null && socketResult.isSuccess) {
+                return socketResult
+            }
+        }
+
+        val restResult = runCatching {
+            api.sendMessageRest(
+                chatId = chatId,
+                payload = SendMessageRequest(
+                    recipientId = recipientId,
+                    clientMsgId = clientMsgId,
+                    type = type,
+                    body = body,
+                    mediaUrl = mediaUrl,
+                    mediaMime = mediaMime,
+                    mediaSize = mediaSize,
+                    replyToId = replyToId,
+                ),
+            ).message
+        }
+        restResult.onSuccess { msg ->
+            appendMessage(msg)
+            updateChatLastMessage(msg, incrementUnread = false)
+        }
+        return restResult
+    }
+
+    private suspend fun sendViaSocket(
+        recipientId: String,
+        chatId: String,
+        clientMsgId: String,
+        type: String,
+        body: String? = null,
+        mediaUrl: String? = null,
+        mediaMime: String? = null,
+        mediaSize: Int? = null,
+        replyToId: String? = null,
     ): Result<MessageDto> = kotlinx.coroutines.suspendCancellableCoroutine { cont ->
         socketManager.sendMessage(
             recipientId = recipientId,
+            conversationId = chatId,
             clientMsgId = clientMsgId,
             type = type,
             body = body,
             mediaUrl = mediaUrl,
             mediaMime = mediaMime,
             mediaSize = mediaSize,
+            replyToId = replyToId,
         ) { result ->
             result.onSuccess { msg ->
                 appendMessage(msg)
@@ -487,12 +594,33 @@ class PatraRepository(context: Context) {
     private fun appendMessage(msg: MessageDto) {
         _messagesByChat.update { currentMap ->
             val baseList = currentMap[msg.conversationId] ?: cache.getMessages(msg.conversationId)
-            if (baseList.any { it.id == msg.id }) {
-                return@update currentMap
+            val existingIdx = baseList.indexOfFirst {
+                it.id == msg.id || (msg.clientMsgId != null && it.clientMsgId == msg.clientMsgId)
             }
-            val updated = baseList + msg
+            val updated = if (existingIdx >= 0) {
+                val mutable = baseList.toMutableList()
+                mutable[existingIdx] = msg
+                mutable.toList()
+            } else {
+                baseList + msg
+            }
             cache.saveMessages(msg.conversationId, updated)
             currentMap + (msg.conversationId to updated)
+        }
+    }
+
+    private fun markOptimisticFailed(chatId: String, clientMsgId: String) {
+        _messagesByChat.update { currentMap ->
+            val baseList = currentMap[chatId] ?: return@update currentMap
+            val updated = baseList.map {
+                if (it.clientMsgId == clientMsgId && it.status == "sending") {
+                    it.copy(status = "failed")
+                } else {
+                    it
+                }
+            }
+            cache.saveMessages(chatId, updated)
+            currentMap + (chatId to updated)
         }
     }
 

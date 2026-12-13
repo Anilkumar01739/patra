@@ -81,6 +81,11 @@ class PatraApiClient(
     suspend fun getMessages(chatId: String, limit: Int = 50): MessagesResponse =
         getJson("/api/chats/$chatId/messages?limit=$limit")
 
+    suspend fun sendMessageRest(chatId: String, payload: SendMessageRequest): SendMessageResponse {
+        val body = json.encodeToString(payload)
+        return postJson("/api/chats/$chatId/messages", body, authenticated = true)
+    }
+
     suspend fun uploadMedia(
         bytes: ByteArray,
         filename: String,

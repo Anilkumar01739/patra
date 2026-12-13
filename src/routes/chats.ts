@@ -1,14 +1,20 @@
-import crypto from 'crypto';
 import { Router } from 'express';
+import { Server as SocketIOServer } from 'socket.io';
 import { z } from 'zod';
 import { AppConfig } from '../config';
 import { DbClient } from '../db/pool';
 import { AuthenticatedRequest, createAuthMiddleware } from '../middleware/auth';
+import { FcmSender } from '../services/fcm';
+import {
+  getOrCreateConversation,
+  hydrateMessagesWithReplies,
+  sendAndDispatchMessage,
+  sendMessageInputSchema,
+} from '../services/messages';
 import { PresenceService } from '../services/presence';
 import {
   ConversationRow,
   MessageRow,
-  toPublicMessage,
   toPublicUser,
   UserRow,
 } from '../types';
@@ -17,39 +23,12 @@ const createChatSchema = z.object({
   recipientId: z.string().uuid(),
 });
 
-export function orderParticipantPair(id1: string, id2: string): [string, string] {
-  return id1 < id2 ? [id1, id2] : [id2, id1];
-}
-
-export async function getOrCreateConversation(
-  db: DbClient,
-  userId1: string,
-  userId2: string
-): Promise<ConversationRow> {
-  const [userA, userB] = orderParticipantPair(userId1, userId2);
-
-  const existing = await db.query<ConversationRow>(
-    'SELECT * FROM conversations WHERE user_a_id = $1 AND user_b_id = $2 LIMIT 1',
-    [userA, userB]
-  );
-
-  if (existing.rows[0]) {
-    return existing.rows[0];
-  }
-
-  const created = await db.query<ConversationRow>(
-    `INSERT INTO conversations (id, user_a_id, user_b_id)
-     VALUES ($1, $2, $3)
-     RETURNING *`,
-    [crypto.randomUUID(), userA, userB]
-  );
-  return created.rows[0];
-}
-
 export function createChatsRouter(
   db: DbClient,
   config: AppConfig,
-  presence: PresenceService
+  presence: PresenceService,
+  fcm?: FcmSender,
+  getIo?: () => SocketIOServer | null
 ): Router {
   const router = Router();
   const requireAuth = createAuthMiddleware(config.jwtSecret);
@@ -88,7 +67,9 @@ export function createChatsRouter(
         ]);
 
         const otherUser = userRes.rows[0];
-        const lastMessage = lastMsgRes.rows[0];
+        const hydratedLast = lastMsgRes.rows[0]
+          ? (await hydrateMessagesWithReplies(db, [lastMsgRes.rows[0]]))[0]
+          : null;
         const unreadCount = Number(unreadRes.rows[0]?.count ?? 0);
 
         return {
@@ -100,7 +81,7 @@ export function createChatsRouter(
           otherUser: otherUser
             ? toPublicUser(otherUser, presence.isOnline(otherUser.id))
             : null,
-          lastMessage: lastMessage ? toPublicMessage(lastMessage) : null,
+          lastMessage: hydratedLast,
           unreadCount,
         };
       })
@@ -182,8 +163,37 @@ export function createChatsRouter(
           [chatId, limit]
         );
 
-    const messages = msgRes.rows.reverse().map(toPublicMessage);
+    const messages = await hydrateMessagesWithReplies(db, msgRes.rows.reverse());
     res.json({ messages });
+  });
+
+  router.post('/:chatId/messages', async (req: AuthenticatedRequest, res) => {
+    const userId = req.userId!;
+    const { chatId } = req.params;
+    const parsed = sendMessageInputSchema.safeParse({
+      ...req.body,
+      conversationId: chatId,
+    });
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid message payload' });
+      return;
+    }
+
+    try {
+      const message = await sendAndDispatchMessage({
+        db,
+        io: getIo ? getIo() : null,
+        presence,
+        fcm,
+        senderId: userId,
+        input: parsed.data,
+      });
+      res.status(201).json({ message });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to send message';
+      const status = msg === 'Conversation not found' ? 404 : 400;
+      res.status(status).json({ error: msg });
+    }
   });
 
   return router;

@@ -1,31 +1,18 @@
-import crypto from 'crypto';
 import { Server as HttpServer } from 'http';
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import { z } from 'zod';
 import { AppConfig } from '../config';
 import { DbClient } from '../db/pool';
-import { getOrCreateConversation } from '../routes/chats';
 import { FcmSender } from '../services/fcm';
+import {
+  getUserPushTarget,
+  sendAndDispatchMessage,
+  sendMessageInputSchema,
+  userRoom,
+} from '../services/messages';
 import { PresenceService } from '../services/presence';
-import { ConversationRow, MessageRow, toPublicMessage } from '../types';
+import { ConversationRow, MessageRow } from '../types';
 import { verifyAccessToken } from '../utils/auth';
-
-const sendMessageSchema = z
-  .object({
-    recipientId: z.string().uuid(),
-    clientMsgId: z.string().max(120).optional(),
-    type: z.enum(['text', 'image', 'video', 'audio', 'file']).default('text'),
-    body: z.string().max(4000).nullable().optional(),
-    mediaUrl: z.string().max(500).nullable().optional(),
-    mediaMime: z.string().max(120).nullable().optional(),
-    mediaSize: z.number().int().nonnegative().nullable().optional(),
-  })
-  .refine(
-    (data) =>
-      (typeof data.body === 'string' && data.body.trim().length > 0) ||
-      (typeof data.mediaUrl === 'string' && data.mediaUrl.trim().length > 0),
-    { message: 'Either body or mediaUrl is required' }
-  );
 
 const typingSchema = z.object({
   conversationId: z.string().uuid(),
@@ -74,37 +61,10 @@ const iceCandidateSchema = z.object({
 
 type AckFn = (response: Record<string, unknown>) => void;
 
-function userRoom(userId: string): string {
-  return `user:${userId}`;
-}
-
 function replyAck(ack: unknown, payload: Record<string, unknown>): void {
   if (typeof ack === 'function') {
     (ack as AckFn)(payload);
   }
-}
-
-async function getUserPushTarget(
-  db: DbClient,
-  targetUserId: string,
-  senderId: string
-): Promise<{ fcmToken: string | null; senderName: string }> {
-  const [targetRes, senderRes] = await Promise.all([
-    db.query<{ fcm_token: string | null }>(
-      'SELECT fcm_token FROM users WHERE id = $1 LIMIT 1',
-      [targetUserId]
-    ),
-    db.query<{ display_name: string; username: string }>(
-      'SELECT display_name, username FROM users WHERE id = $1 LIMIT 1',
-      [senderId]
-    ),
-  ]);
-
-  const sender = senderRes.rows[0];
-  return {
-    fcmToken: targetRes.rows[0]?.fcm_token ?? null,
-    senderName: sender?.display_name ?? sender?.username ?? 'Patra User',
-  };
 }
 
 export function attachSocketServer(
@@ -197,98 +157,23 @@ export function attachSocketServer(
     }
 
     socket.on('message:send', async (rawPayload: unknown, ack: unknown) => {
-      const parsed = sendMessageSchema.safeParse(rawPayload);
+      const parsed = sendMessageInputSchema.safeParse(rawPayload);
       if (!parsed.success) {
         replyAck(ack, { ok: false, error: 'Invalid message payload' });
         return;
       }
 
-      const data = parsed.data;
-      if (data.recipientId === userId) {
-        replyAck(ack, { ok: false, error: 'Cannot message yourself' });
-        return;
-      }
-
       try {
-        const recipientRes = await db.query<{ id: string }>(
-          'SELECT id FROM users WHERE id = $1 LIMIT 1',
-          [data.recipientId]
-        );
-        if (recipientRes.rows.length === 0) {
-          replyAck(ack, { ok: false, error: 'Recipient not found' });
-          return;
-        }
-
-        if (data.clientMsgId) {
-          const dup = await db.query<MessageRow>(
-            'SELECT * FROM messages WHERE sender_id = $1 AND client_msg_id = $2 LIMIT 1',
-            [userId, data.clientMsgId]
-          );
-          if (dup.rows[0]) {
-            replyAck(ack, { ok: true, message: toPublicMessage(dup.rows[0]) });
-            return;
-          }
-        }
-
-        const conv = await getOrCreateConversation(db, userId, data.recipientId);
-        const recipientOnline = presence.isOnline(data.recipientId);
-        const now = new Date();
-        const status = recipientOnline ? 'delivered' : 'sent';
-        const deliveredAt = recipientOnline ? now : null;
-
-        const inserted = await db.query<MessageRow>(
-          `INSERT INTO messages (
-             id, conversation_id, sender_id, client_msg_id, type,
-             body, media_url, media_mime, media_size, status, delivered_at, created_at
-           )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-           RETURNING *`,
-          [
-            crypto.randomUUID(),
-            conv.id,
-            userId,
-            data.clientMsgId ?? null,
-            data.type,
-            data.body?.trim() ?? null,
-            data.mediaUrl ?? null,
-            data.mediaMime ?? null,
-            data.mediaSize ?? null,
-            status,
-            deliveredAt,
-            now,
-          ]
-        );
-
-        await db.query('UPDATE conversations SET updated_at = $1 WHERE id = $2', [
-          now,
-          conv.id,
-        ]);
-
-        const publicMsg = toPublicMessage(inserted.rows[0]);
-        io.to(userRoom(data.recipientId)).emit('message:new', publicMsg);
-        socket.to(userRoom(userId)).emit('message:new', publicMsg);
-
-        if (!recipientOnline && fcm?.isEnabled()) {
-          void getUserPushTarget(db, data.recipientId, userId).then(
-            ({ fcmToken, senderName }) => {
-              if (!fcmToken) return;
-              return fcm.sendToToken(fcmToken, {
-                title: senderName,
-                body:
-                  data.body?.trim() ||
-                  (data.type === 'image' ? 'Sent a photo' : 'Sent an attachment'),
-                data: {
-                  type: 'chat',
-                  conversationId: conv.id,
-                  senderId: userId,
-                  senderName,
-                },
-              });
-            }
-          );
-        }
-
-        replyAck(ack, { ok: true, message: publicMsg });
+        const message = await sendAndDispatchMessage({
+          db,
+          io,
+          presence,
+          fcm,
+          senderId: userId,
+          input: parsed.data,
+          originSocketId: socket.id,
+        });
+        replyAck(ack, { ok: true, message });
       } catch (err) {
         replyAck(ack, {
           ok: false,

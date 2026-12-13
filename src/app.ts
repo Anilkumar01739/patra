@@ -50,15 +50,17 @@ export function createPatraApp(
     }
   });
 
+  let io: SocketIOServer | null = null;
+
   app.use('/uploads', express.static(config.uploadDir));
   app.use('/api/auth', createAuthRouter(db, config));
   app.use('/api/users', createUsersRouter(db, config, presence));
-  app.use('/api/chats', createChatsRouter(db, config, presence));
+  app.use('/api/chats', createChatsRouter(db, config, presence, fcm, () => io));
   app.use('/api/media', createMediaRouter(config));
   app.use('/api/calls', createCallsRouter(config));
 
   const httpServer = http.createServer(app);
-  const io = attachSocketServer(httpServer, db, config, presence, fcm);
+  io = attachSocketServer(httpServer, db, config, presence, fcm);
 
   return { app, httpServer, io, presence };
 }

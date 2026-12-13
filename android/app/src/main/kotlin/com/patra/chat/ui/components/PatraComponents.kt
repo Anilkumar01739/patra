@@ -17,6 +17,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -105,6 +107,8 @@ fun MessageTickIcon(
     modifier: Modifier = Modifier,
 ) {
     val (icon, tint) = when (status) {
+        "sending" -> Icons.Filled.Schedule to MaterialTheme.colorScheme.onSurfaceVariant
+        "failed" -> Icons.Filled.ErrorOutline to MaterialTheme.colorScheme.error
         "read" -> Icons.Filled.DoneAll to PatraTickReadBlue
         "delivered" -> Icons.Filled.DoneAll to MaterialTheme.colorScheme.onSurfaceVariant
         else -> Icons.Filled.Check to MaterialTheme.colorScheme.onSurfaceVariant

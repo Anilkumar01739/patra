@@ -59,9 +59,10 @@ class PatraSocketManager {
 
         val options = IO.Options.builder()
             .setAuth(mapOf("token" to token))
+            .setTransports(arrayOf("websocket", "polling"))
             .setReconnection(true)
             .setReconnectionAttempts(Int.MAX_VALUE)
-            .setReconnectionDelay(1500)
+            .setReconnectionDelay(1000)
             .build()
 
         val client = IO.socket(baseUrl, options)
@@ -208,30 +209,36 @@ class PatraSocketManager {
         _connectionState.value = SocketConnectionState.DISCONNECTED
     }
 
+    fun isConnected(): Boolean = socket?.connected() == true
+
     fun sendMessage(
         recipientId: String,
+        conversationId: String,
         clientMsgId: String,
         type: String = "text",
         body: String? = null,
         mediaUrl: String? = null,
         mediaMime: String? = null,
         mediaSize: Int? = null,
+        replyToId: String? = null,
         onResult: (Result<MessageDto>) -> Unit,
     ) {
         val current = socket
         if (current == null || !current.connected()) {
-            onResult(Result.failure(IllegalStateException("Connecting to server...")))
+            onResult(Result.failure(IllegalStateException("Socket disconnected")))
             return
         }
 
         val payload = JSONObject().apply {
             put("recipientId", recipientId)
+            put("conversationId", conversationId)
             put("clientMsgId", clientMsgId)
             put("type", type)
             if (body != null) put("body", body)
             if (mediaUrl != null) put("mediaUrl", mediaUrl)
             if (mediaMime != null) put("mediaMime", mediaMime)
             if (mediaSize != null) put("mediaSize", mediaSize)
+            if (replyToId != null) put("replyToId", replyToId)
         }
 
         current.emit("message:send", payload, Ack { ackArgs ->

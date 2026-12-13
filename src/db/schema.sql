@@ -31,11 +31,15 @@ CREATE TABLE IF NOT EXISTS messages (
   media_mime TEXT,
   media_size INTEGER,
   status TEXT NOT NULL DEFAULT 'sent',
+  reply_to_id UUID REFERENCES messages(id) ON DELETE SET NULL,
   delivered_at TIMESTAMPTZ,
   read_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (sender_id, client_msg_id)
 );
+
+ALTER TABLE messages
+  ADD COLUMN IF NOT EXISTS reply_to_id UUID REFERENCES messages(id) ON DELETE SET NULL;
 
 CREATE INDEX IF NOT EXISTS idx_conversations_user_a
   ON conversations (user_a_id, updated_at DESC);
